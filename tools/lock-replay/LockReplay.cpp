@@ -10,6 +10,7 @@
 
 #include "../../OpenVR-SpaceCalibrator/BaseStationLock.h"
 #include "../../OpenVR-SpaceCalibrator/DriftCorrection.h"
+#include "../../TrackerLead.h"
 
 #include <picojson.h>
 
@@ -318,6 +319,87 @@ namespace
 		drift::Pose half = drift::Blend(delta, 0.5);
 		Expect(std::abs(Deg(lock::RotationAngle(Eigen::Matrix3d(half.linear()))) - 1.0) < 1e-9 && std::abs(half.translation().x() - 0.02) < 1e-12,
 			"blend at 50% is half the rotation and translation", failures);
+
+		printf("body tracker lead self-test\n");
+		using lead::Group;
+		struct RoleCase
+		{
+			const char *role;
+			Group group;
+		};
+		const RoleCase roles[] = {
+			{ "TrackerRole_Waist", Group::Waist }, { "TrackerRole_LeftFoot", Group::Feet }, { "TrackerRole_RightFoot", Group::Feet },
+			{ "TrackerRole_LeftAnkle", Group::Feet }, { "TrackerRole_RightAnkle", Group::Feet }, { "TrackerRole_Chest", Group::Other },
+			{ "TrackerRole_LeftShoulder", Group::Other }, { "TrackerRole_RightShoulder", Group::Other }, { "TrackerRole_LeftElbow", Group::Other },
+			{ "TrackerRole_RightElbow", Group::Other }, { "TrackerRole_LeftKnee", Group::Other }, { "TrackerRole_RightKnee", Group::Other },
+			{ "TrackerRole_LeftWrist", Group::Other }, { "TrackerRole_RightWrist", Group::Other }, { "", Group::Other },
+			{ "TrackerRole_Handed", Group::None }, { "TrackerRole_Camera", Group::None }, { "TrackerRole_Keyboard", Group::None },
+			{ "TrackerRole_None", Group::None }, { "TrackerRole_Tail", Group::None }, { "trackerrole_waist", Group::None },
+		};
+		std::string wrong;
+		for (const auto &c : roles)
+		{
+			if (lead::GroupForRole(c.role) != c.group)
+				wrong += std::string(" ") + (c.role[0] ? c.role : "(unassigned)") + "->" + lead::GroupName(lead::GroupForRole(c.role));
+		}
+		Expect(wrong.empty(), "roles: waist; feet and ankles; other body roles and unassigned; nothing for held, camera, keyboard, disabled and unknown" + wrong, failures);
+
+		Expect(lead::RoleKey("htc/vive_trackerLHR-0000TEST", "LHR-0000TEST") == "/devices/htc/vive_trackerLHR-0000TEST",
+			"role key is /devices/ + the registered device type", failures);
+		Expect(lead::RoleKey("", "LHR-0000TEST") == "/devices/htc/vive_trackerLHR-0000TEST", "role key falls back to the serial", failures);
+
+		Expect(lead::IsBodyTracker(3, "lighthouse") && !lead::IsBodyTracker(1, "lighthouse") && !lead::IsBodyTracker(2, "lighthouse") &&
+			!lead::IsBodyTracker(4, "lighthouse") && !lead::IsBodyTracker(3, "alvr_server") && !lead::IsBodyTracker(3, ""),
+			"only Lighthouse generic trackers get a lead (not the HMD, controllers, base stations or other drivers' trackers)", failures);
+
+		lead::Leads leads;
+		leads.waistMs = 40;
+		leads.feetMs = 200;
+		leads.otherMs = -5;
+		Expect(lead::LeadMs(Group::Waist, leads) == 40 && lead::LeadMs(Group::Feet, leads) == 150 && lead::LeadMs(Group::Other, leads) == 0 &&
+			lead::LeadMs(Group::None, leads) == 0, "leads are clamped to 0-150 ms and non-body roles get none", failures);
+		leads.waistMs = std::numeric_limits<double>::quiet_NaN();
+		Expect(lead::LeadMs(Group::Waist, leads) == 0, "a NaN setting means no lead", failures);
+
+		lead::PoseState pose;
+		pose.poseTimeOffset = -0.002;
+		pose.velocity[0] = 0.8;
+		pose.angularVelocity[1] = 2.0;
+		pose.poseIsValid = pose.deviceIsConnected = pose.trackingOk = true;
+		Expect(std::abs(lead::ApplyLead(pose, 0.05) + 0.052) < 1e-12, "a valid, tracking pose reports itself 50 ms older", failures);
+		Expect(lead::ApplyLead(pose, 0) == -0.002 && lead::ApplyLead(pose, -0.01) == -0.002, "no lead leaves poseTimeOffset alone", failures);
+		Expect(std::abs(lead::ApplyLead(pose, 0.3) + 0.152) < 1e-12, "the lead is capped at 150 ms", failures);
+
+		auto unchanged = [&](lead::PoseState s) { return lead::ApplyLead(s, 0.05) == s.poseTimeOffset; };
+		lead::PoseState s = pose;
+		s.poseIsValid = false;
+		bool ok = unchanged(s);
+		s = pose;
+		s.deviceIsConnected = false;
+		ok = ok && unchanged(s);
+		s = pose;
+		s.trackingOk = false;
+		ok = ok && unchanged(s);
+		Expect(ok, "no lead for invalid, disconnected or not-tracking poses", failures);
+
+		s = pose;
+		s.velocity[2] = std::numeric_limits<double>::quiet_NaN();
+		ok = unchanged(s);
+		s = pose;
+		s.angularVelocity[0] = std::numeric_limits<double>::infinity();
+		ok = ok && unchanged(s);
+		s = pose;
+		s.velocity[0] = 11.0;
+		ok = ok && unchanged(s);
+		s = pose;
+		s.angularVelocity[1] = 41.0;
+		ok = ok && unchanged(s);
+		Expect(ok, "no lead when velocities are NaN, infinite or implausible (over 10 m/s or 40 rad/s)", failures);
+
+		s = pose;
+		s.velocity[0] = 0;
+		s.angularVelocity[1] = 0;
+		Expect(std::abs(lead::ApplyLead(s, 0.05) + 0.052) < 1e-12, "a still tracker still gets the lead (zero velocity extrapolates to the same place)", failures);
 
 		printf("%s: %d failure(s)\n", failures ? "FAILED" : "OK", failures);
 		return failures ? 1 : 0;

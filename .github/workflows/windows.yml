@@ -1,7 +1,7 @@
 name: Windows build
 
-# Builds the overlay app (the SteamVR driver isn't rebuilt: this build keeps using the installed driver and its IPC
-# protocol), runs the base-station lock replay tests and publishes the app as a pre-release zip.
+# Builds the overlay app and the SteamVR driver (same IPC protocol as the Steam build, so either app works with either
+# driver), runs the lock replay tests and the self-tests, and publishes both as a pre-release zip.
 
 on:
   push:
@@ -17,6 +17,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -30,6 +32,9 @@ jobs:
 
       - name: Build app
         run: msbuild OpenVR-SpaceCalibrator/OpenVR-SpaceCalibrator.vcxproj /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\" /m /v:minimal
+
+      - name: Build driver
+        run: msbuild OpenVR-SpaceCalibratorDriver/OpenVR-SpaceCalibratorDriver.vcxproj /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\" /m /v:minimal
 
       - name: Build lock replay
         run: msbuild tools/lock-replay/LockReplay.vcxproj /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\" /m /v:minimal
@@ -50,7 +55,17 @@ jobs:
         run: |
           $name = "SpaceCalibrator-jb-lock"
           New-Item -ItemType Directory -Force "dist/$name" | Out-Null
-          Copy-Item x64/Release/OpenVR-SpaceCalibrator.exe, lib/openvr/lib/win64/openvr_api.dll, OpenVR-SpaceCalibrator/manifest.vrmanifest, OpenVR-SpaceCalibrator/icon.png, LICENSE, JB-LOCK.md "dist/$name"
+          Copy-Item x64/Release/OpenVR-SpaceCalibrator.exe, lib/openvr/lib/win64/openvr_api.dll, OpenVR-SpaceCalibrator/manifest.vrmanifest, OpenVR-SpaceCalibrator/icon.png, LICENSE, JB-LOCK.md, tools/driver/spacecal-driver.ps1 "dist/$name"
+
+          # The repository's driver folder still holds upstream's prebuilt DLL; replace it with this build's.
+          $driver = "dist/$name/driver/01spacecalibrator"
+          New-Item -ItemType Directory -Force "$driver/bin/win64" | Out-Null
+          Copy-Item OpenVR-SpaceCalibratorDriver/01spacecalibrator/driver.vrdrivermanifest $driver
+          Copy-Item -Recurse OpenVR-SpaceCalibratorDriver/01spacecalibrator/resources $driver
+          Copy-Item x64/Release/driver_01spacecalibrator.dll "$driver/bin/win64"
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$driver/bin/win64/driver_01spacecalibrator.dll"))
+          if (-not $text.Contains("+ jb-lock ($env:BUILD_ID)")) { throw "packaged driver isn't this build" }
+
           Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name-$env:BUILD_ID.zip"
           Remove-Item -Recurse "dist/$name"
           $sums = Get-ChildItem dist -File | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Name }
@@ -63,6 +78,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "jb-lock-$env:BUILD_ID"
-          $notes = "Space Calibrator v1.4-bd_-af-r7 with the base-station lock and the drift-monitor interface, built from ${{ github.sha }}. Needs the Steam copy's SteamVR driver. See JB-LOCK.md in the zip for switching to it and back."
+          $notes = "Space Calibrator v1.4-bd_-af-r7 with the base-station lock, the drift-monitor interface and the body tracker lead, built from ${{ github.sha }}. The app works with Steam's driver; the body tracker lead needs this build's driver (driver/01spacecalibrator). See JB-LOCK.md in the zip for installing it safely and switching back."
           $assets = (Get-ChildItem dist -File).FullName
           gh release create $tag @assets --target "${{ github.sha }}" --title "Space Calibrator jb-lock $env:BUILD_ID" --notes $notes --prerelease

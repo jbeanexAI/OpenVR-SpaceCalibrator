@@ -12,6 +12,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "OpenVR-SpaceCalibratorDrive
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libMinHook", "lib\minhook\build\VC16\libMinHook.vcxproj", "{F142A341-5EE0-442D-A15F-98AE9B48DBAE}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LockReplay", "tools\lock-replay\LockReplay.vcxproj", "{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -44,6 +46,14 @@ Global
 		{F142A341-5EE0-442D-A15F-98AE9B48DBAE}.Release|x64.Build.0 = Release|x64
 		{F142A341-5EE0-442D-A15F-98AE9B48DBAE}.Release|x86.ActiveCfg = Release|Win32
 		{F142A341-5EE0-442D-A15F-98AE9B48DBAE}.Release|x86.Build.0 = Release|Win32
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Debug|x64.ActiveCfg = Debug|x64
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Debug|x64.Build.0 = Debug|x64
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Debug|x86.ActiveCfg = Debug|x64
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Debug|x86.Build.0 = Debug|x64
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Release|x64.ActiveCfg = Release|x64
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Release|x64.Build.0 = Release|x64
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Release|x86.ActiveCfg = Release|x64
+		{BBA0460A-5B3E-4EA5-80FF-93474E9E40DD}.Release|x86.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

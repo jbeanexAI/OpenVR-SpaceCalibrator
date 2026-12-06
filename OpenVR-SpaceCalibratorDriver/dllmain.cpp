@@ -11,7 +11,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	{
 	case DLL_PROCESS_ATTACH:
 		OpenLogFile();
-		LOG("OpenVR-SpaceCalibratorDriver " SPACECAL_VERSION_STRING " loaded");
+		LOG("OpenVR-SpaceCalibratorDriver " SPACECAL_VERSION_STRING " (" SPACECAL_BUILD_ID ") loaded");
 		break;
 	case DLL_PROCESS_DETACH:
 		LOG("OpenVR-SpaceCalibratorDriver unloaded");

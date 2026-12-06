@@ -10,6 +10,9 @@
 
 #include <openvr_driver.h>
 
+#include <atomic>
+#include <string>
+
 
 class ServerTrackedDeviceProvider : public vr::IServerTrackedDeviceProvider
 {
@@ -26,7 +29,7 @@ public:
 	virtual const char * const *GetInterfaceVersions() { return vr::k_InterfaceVersions; }
 
 	/** Allows the driver do to some work in the main loop of the server. */
-	virtual void RunFrame() { }
+	virtual void RunFrame() override;
 
 	/** Returns true if the driver wants to block Standby mode. */
 	virtual bool ShouldBlockStandbyMode() { return false; }
@@ -76,6 +79,16 @@ private:
 	DeltaSize currentDeltaSpeed[vr::k_unMaxTrackedDeviceCount];
 
 	protocol::AlignmentSpeedParams alignmentSpeedParams;
+
+	// Body tracker lead per device, in seconds; written once a second by RunFrame, read by the pose hook.
+	std::atomic<double> trackerLead[vr::k_unMaxTrackedDeviceCount];
+	bool passive = false;
+	ULONGLONG nextRefresh = 0;
+	std::string leadSummary, conflict;
+
+	void RefreshTrackerLeads();
+	void CheckForOtherDriver();
+	void WriteStatus(const char *status);
 
 	DeltaSize GetTransformDeltaSize(
 		DeltaSize prior_delta,

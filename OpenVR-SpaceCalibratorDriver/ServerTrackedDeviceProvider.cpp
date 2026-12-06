@@ -2,13 +2,77 @@
 #include "Logging.h"
 #include "InterfaceHookInjector.h"
 #include "IsometryTransform.h"
+#include "../TrackerLead.h"
+#include "../Version.h"
 
+#include <psapi.h>
 #include <random>
+
+static_assert(lead::DeviceClassGenericTracker == vr::TrackedDeviceClass_GenericTracker, "tracker class mismatch");
+
+namespace {
+	// Path of another Space Calibrator driver DLL loaded into this process, or empty.
+	std::string OtherDriverModule()
+	{
+		static const int marker = 0;
+		HMODULE self = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			reinterpret_cast<LPCWSTR>(&marker), &self);
+
+		HMODULE modules[1024];
+		DWORD needed = 0;
+		if (!EnumProcessModules(GetCurrentProcess(), modules, sizeof modules, &needed))
+			return "";
+
+		DWORD count = needed / sizeof(HMODULE);
+		for (DWORD i = 0; i < count && i < 1024; i++)
+		{
+			if (modules[i] == self)
+				continue;
+			char path[MAX_PATH];
+			if (!GetModuleFileNameA(modules[i], path, MAX_PATH))
+				continue;
+			const char *name = strrchr(path, '\\');
+			if (_stricmp(name ? name + 1 : path, "driver_01spacecalibrator.dll") == 0)
+				return path;
+		}
+		return "";
+	}
+
+	double ReadLeadMs(const char *key)
+	{
+		vr::EVRSettingsError err = vr::VRSettingsError_None;
+		float value = vr::VRSettings()->GetFloat(lead::Section, key, &err);
+		return err == vr::VRSettingsError_None ? value : 0.0;
+	}
+
+	std::string ReadRole(const std::string &key)
+	{
+		char role[128] = "";
+		vr::EVRSettingsError err = vr::VRSettingsError_None;
+		vr::VRSettings()->GetString(lead::TrackersSection, key.c_str(), role, sizeof role, &err);
+		return err == vr::VRSettingsError_None ? role : "";
+	}
+}
 
 vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext *pDriverContext)
 {
 	TRACE("ServerTrackedDeviceProvider::Init()");
 	VR_INIT_SERVER_DRIVER_CONTEXT(pDriverContext);
+
+	for (auto &leadSeconds : trackerLead)
+		leadSeconds.store(0.0);
+
+	std::string other = OtherDriverModule();
+	if (!other.empty())
+	{
+		// That driver already hooks pose updates and owns the IPC pipe and shared memory; hooking again would hand it
+		// poses this driver had already transformed.
+		passive = true;
+		LOG("Another Space Calibrator driver is already loaded from %s; this one stays inactive", other.c_str());
+		WriteStatus(("inactive: another Space Calibrator driver was loaded first from " + other).c_str());
+		return vr::VRInitError_None;
+	}
 
 	memset(transforms, 0, vr::k_unMaxTrackedDeviceCount * sizeof DeviceTransform);
 	memset(&alignmentSpeedParams, 0, sizeof alignmentSpeedParams);
@@ -32,7 +96,86 @@ vr::EVRInitError ServerTrackedDeviceProvider::Init(vr::IVRDriverContext *pDriver
 	debugTransform = Eigen::Vector3d::Zero();
 	debugRotation = Eigen::Quaterniond::Identity();
 
+	WriteStatus("active");
 	return vr::VRInitError_None;
+}
+
+void ServerTrackedDeviceProvider::RunFrame()
+{
+	ULONGLONG now = GetTickCount64();
+	if (now < nextRefresh)
+		return;
+	nextRefresh = now + 1000;
+
+	if (passive)
+		return;
+	RefreshTrackerLeads();
+	CheckForOtherDriver();
+}
+
+void ServerTrackedDeviceProvider::WriteStatus(const char *status)
+{
+	vr::VRSettings()->SetString(lead::Section, lead::DriverBuildKey, SPACECAL_VERSION_STRING " (" SPACECAL_BUILD_ID ")");
+	vr::VRSettings()->SetInt32(lead::Section, lead::DriverPidKey, (int32_t)GetCurrentProcessId());
+	vr::VRSettings()->SetString(lead::Section, lead::DriverStatusKey, status);
+}
+
+void ServerTrackedDeviceProvider::CheckForOtherDriver()
+{
+	std::string other = OtherDriverModule();
+	if (other == conflict)
+		return;
+	conflict = other;
+	if (other.empty())
+	{
+		WriteStatus("active");
+		return;
+	}
+	LOG("Another Space Calibrator driver was loaded after this one from %s; poses may be transformed twice", other.c_str());
+	WriteStatus(("conflict: another Space Calibrator driver is also loaded from " + other).c_str());
+}
+
+void ServerTrackedDeviceProvider::RefreshTrackerLeads()
+{
+	lead::Leads leads;
+	leads.waistMs = ReadLeadMs(lead::WaistKey);
+	leads.feetMs = ReadLeadMs(lead::FeetKey);
+	leads.otherMs = ReadLeadMs(lead::OtherKey);
+
+	char buf[256];
+	snprintf(buf, sizeof buf, "waist %.0f ms, feet %.0f ms, other %.0f ms", lead::ClampMs(leads.waistMs), lead::ClampMs(leads.feetMs),
+		lead::ClampMs(leads.otherMs));
+	std::string summary = buf;
+
+	for (uint32_t id = 0; id < vr::k_unMaxTrackedDeviceCount; id++)
+	{
+		double seconds = 0;
+		auto container = vr::VRProperties()->TrackedDeviceToPropertyContainer(id);
+		vr::ETrackedPropertyError err = vr::TrackedProp_Success;
+		int32_t deviceClass = container == vr::k_ulInvalidPropertyContainer ? 0
+			: vr::VRProperties()->GetInt32Property(container, vr::Prop_DeviceClass_Int32, &err);
+		if (container != vr::k_ulInvalidPropertyContainer && err == vr::TrackedProp_Success)
+		{
+			std::string system = vr::VRProperties()->GetStringProperty(container, vr::Prop_TrackingSystemName_String, &err);
+			if (lead::IsBodyTracker(deviceClass, system))
+			{
+				std::string type = vr::VRProperties()->GetStringProperty(container, vr::Prop_RegisteredDeviceType_String, &err);
+				std::string serial = vr::VRProperties()->GetStringProperty(container, vr::Prop_SerialNumber_String, &err);
+				std::string role = ReadRole(lead::RoleKey(type, serial));
+				double ms = lead::LeadMs(lead::GroupForRole(role), leads);
+				seconds = ms / 1000.0;
+				snprintf(buf, sizeof buf, "; %s %s %.0f ms", serial.c_str(), role.empty() ? "(no role)" : role.c_str(), ms);
+				summary += buf;
+			}
+		}
+		trackerLead[id].store(seconds);
+	}
+
+	if (summary != leadSummary)
+	{
+		leadSummary = summary;
+		LOG("Body tracker lead: %s", summary.c_str());
+	}
 }
 
 void ServerTrackedDeviceProvider::Cleanup()
@@ -217,6 +360,26 @@ bool ServerTrackedDeviceProvider::HandleDevicePoseUpdated(uint32_t openVRID, vr:
 	}
 
 	shmem.SetPose(openVRID, pose);
+
+	// Only after the raw pose is published, so the app's base-station lock never sees the lead.
+	if (openVRID < vr::k_unMaxTrackedDeviceCount)
+	{
+		double leadSeconds = trackerLead[openVRID].load(std::memory_order_relaxed);
+		if (leadSeconds > 0)
+		{
+			lead::PoseState state;
+			state.poseTimeOffset = pose.poseTimeOffset;
+			for (int i = 0; i < 3; i++)
+			{
+				state.velocity[i] = pose.vecVelocity[i];
+				state.angularVelocity[i] = pose.vecAngularVelocity[i];
+			}
+			state.poseIsValid = pose.poseIsValid;
+			state.deviceIsConnected = pose.deviceIsConnected;
+			state.trackingOk = pose.result == vr::TrackingResult_Running_OK;
+			pose.poseTimeOffset = lead::ApplyLead(state, leadSeconds);
+		}
+	}
 
 	auto& tf = transforms[openVRID];
 

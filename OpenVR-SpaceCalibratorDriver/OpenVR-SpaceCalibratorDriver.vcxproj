@@ -90,6 +90,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="..\Protocol.h" />
+    <ClInclude Include="..\TrackerLead.h" />
     <ClInclude Include="Hooking.h" />
     <ClInclude Include="InterfaceHookInjector.h" />
     <ClInclude Include="IPCServer.h" />

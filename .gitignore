@@ -10,3 +10,6 @@ ipch
 /lib/boost*
 /install/OpenVR-SpaceCalibrator.exe
 lib/Release/
+/BuildId.h
+/tools/lock-replay/x64/
+/dist/

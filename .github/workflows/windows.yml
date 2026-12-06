@@ -1,0 +1,68 @@
+name: Windows build
+
+# Builds the overlay app (the SteamVR driver isn't rebuilt: this build keeps using the installed driver and its IPC
+# protocol), runs the base-station lock replay tests and publishes the app as a pre-release zip.
+
+on:
+  push:
+    branches: [jb-lock]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Stamp build id
+        shell: pwsh
+        run: |
+          $id = "$(git rev-parse --short HEAD)-r${{ github.run_number }}"
+          "#define SPACECAL_BUILD_ID `"$id`"" | Set-Content BuildId.h
+          "BUILD_ID=$id" >> $env:GITHUB_ENV
+
+      - name: Build app
+        run: msbuild OpenVR-SpaceCalibrator/OpenVR-SpaceCalibrator.vcxproj /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\" /m /v:minimal
+
+      - name: Build lock replay
+        run: msbuild tools/lock-replay/LockReplay.vcxproj /p:Configuration=Release /p:Platform=x64 "/p:SolutionDir=$pwd\" /m /v:minimal
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $replay = "x64/Release/LockReplay.exe"
+          & $replay --selftest
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($fixture in Get-ChildItem tools/lock-replay/fixtures/*.csv) {
+            & $replay $fixture.FullName --check --quiet
+            if ($LASTEXITCODE) { exit 1 }
+          }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "SpaceCalibrator-jb-lock"
+          New-Item -ItemType Directory -Force "dist/$name" | Out-Null
+          Copy-Item x64/Release/OpenVR-SpaceCalibrator.exe, lib/openvr/lib/win64/openvr_api.dll, OpenVR-SpaceCalibrator/manifest.vrmanifest, OpenVR-SpaceCalibrator/icon.png, LICENSE, JB-LOCK.md "dist/$name"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name-$env:BUILD_ID.zip"
+          Remove-Item -Recurse "dist/$name"
+          $sums = Get-ChildItem dist -File | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName).Hash.ToLower(), $_.Name }
+          $sums | Set-Content dist/SHA256SUMS.txt
+          $sums
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "jb-lock-$env:BUILD_ID"
+          $notes = "Space Calibrator v1.4-bd_-af-r7 with the base-station lock and the drift-monitor interface, built from ${{ github.sha }}. Needs the Steam copy's SteamVR driver. See JB-LOCK.md in the zip for switching to it and back."
+          $assets = (Get-ChildItem dist -File).FullName
+          gh release create $tag @assets --target "${{ github.sha }}" --title "Space Calibrator jb-lock $env:BUILD_ID" --notes $notes --prerelease

@@ -5,6 +5,7 @@
 #include "VRState.h"
 #include "CalibrationMetrics.h"
 #include "LockController.h"
+#include "BodyTrackerLead.h"
 #include "../Version.h"
 
 #include <thread>
@@ -763,11 +764,108 @@ void BuildProfileEditor()
 	ImGui::PopItemWidth();
 }
 
+static void BuildLockTab();
+static void BuildLeadTab();
+
 void BuildLockPanel()
+{
+	ImGui::Text("");
+	if (!ImGui::BeginTabBar("jb-lock tabs"))
+		return;
+	if (ImGui::BeginTabItem("Base-station lock"))
+	{
+		BuildLockTab();
+		ImGui::EndTabItem();
+	}
+	if (ImGui::BeginTabItem("Body tracker lead"))
+	{
+		BuildLeadTab();
+		ImGui::EndTabItem();
+	}
+	ImGui::EndTabBar();
+}
+
+static void BuildLeadTab()
+{
+	const ImVec4 gray(0.6f, 0.6f, 0.6f, 1), red(0.9f, 0.3f, 0.3f, 1);
+	const auto &status = LeadRefresh(ImGui::GetTime());
+
+	float height = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 1.5f;
+	if (height < ImGui::GetTextLineHeightWithSpacing() * 2)
+		return;
+	ImGui::BeginChild("lead", ImVec2(0, height), false);
+
+	ImGui::TextWrapped("Pushes the Lighthouse body trackers ahead in time to match ALVR's predicted head pose. "
+		"Controllers are never moved. High values can make feet slide.");
+	ImGui::TextColored(status.driverActive ? gray : red, "%s", status.driver.c_str());
+
+	struct Slider
+	{
+		const char *label, *id;
+		lead::Group group;
+		double value;
+	};
+	const Slider sliders[] = {
+		{ "Waist", "##leadWaist", lead::Group::Waist, status.leads.waistMs },
+		{ "Feet (left and right)", "##leadFeet", lead::Group::Feet, status.leads.feetMs },
+		{ "Other trackers", "##leadOther", lead::Group::Other, status.leads.otherMs },
+	};
+	static float values[3];
+	static bool editing[3];
+	if (ImGui::BeginTable("lead sliders", 3))
+	{
+		for (int i = 0; i < 3; i++)
+		{
+			ImGui::TableNextColumn();
+			ImGui::Text("%s", sliders[i].label);
+			if (!editing[i])
+				values[i] = (float)sliders[i].value;
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			ImGui::SliderFloat(sliders[i].id, &values[i], 0.0f, (float)lead::MaxLeadMs, "%.0f ms", ImGuiSliderFlags_AlwaysClamp);
+			editing[i] = ImGui::IsItemActive();
+			if (ImGui::IsItemDeactivatedAfterEdit())
+				LeadSet(sliders[i].group, values[i]);
+		}
+		ImGui::EndTable();
+	}
+
+	if (status.trackers.empty())
+	{
+		ImGui::TextColored(gray, "No Lighthouse trackers connected.");
+	}
+	else if (ImGui::BeginTable("lead trackers", 3, ImGuiTableFlags_RowBg))
+	{
+		ImGui::TableSetupColumn("Tracker");
+		ImGui::TableSetupColumn("SteamVR role");
+		ImGui::TableSetupColumn("Lead");
+		ImGui::TableHeadersRow();
+		bool unassigned = false;
+		for (const auto &tracker : status.trackers)
+		{
+			ImGui::TableNextColumn();
+			ImGui::Text("%s", tracker.serial.c_str());
+			ImGui::TableNextColumn();
+			ImGui::Text("%s", tracker.role.empty() ? "(none)" : tracker.role.c_str());
+			ImGui::TableNextColumn();
+			if (tracker.group == lead::Group::None)
+				ImGui::Text("never (not a body role)");
+			else
+				ImGui::Text("%.0f ms (%s)", tracker.leadMs, lead::GroupName(tracker.group));
+			unassigned = unassigned || tracker.role.empty();
+		}
+		ImGui::EndTable();
+		if (unassigned)
+			ImGui::TextColored(gray, "Trackers without a SteamVR role use \"Other trackers\". Set roles in SteamVR Settings > "
+				"Controllers > Manage Trackers to use the waist and feet values.");
+	}
+
+	ImGui::EndChild();
+}
+
+static void BuildLockTab()
 {
 	const ImVec4 gray(0.6f, 0.6f, 0.6f, 1), red(0.9f, 0.3f, 0.3f, 1);
 
-	ImGui::Text("");
 	if (ImGui::Checkbox(" Base-station lock", &CalCtx.baseStationLock) && CalCtx.validProfile)
 		SaveProfile(CalCtx);
 	if (ImGui::IsItemHovered())

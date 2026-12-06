@@ -88,8 +88,10 @@
   <ItemGroup>
     <ClInclude Include="..\lib\implot\implot.h" />
     <ClInclude Include="..\lib\implot\implot_internal.h" />
+    <ClInclude Include="..\TrackerLead.h" />
     <ClInclude Include="..\Version.h" />
     <ClInclude Include="BaseStationLock.h" />
+    <ClInclude Include="BodyTrackerLead.h" />
     <ClInclude Include="Calibration.h" />
     <ClInclude Include="CalibrationCalc.h" />
     <ClInclude Include="CalibrationMetrics.h" />
@@ -127,6 +129,7 @@
     <ClCompile Include="..\lib\implot\implot_demo.cpp" />
     <ClCompile Include="..\lib\implot\implot_items.cpp" />
     <ClCompile Include="BaseStationLock.cpp" />
+    <ClCompile Include="BodyTrackerLead.cpp" />
     <ClCompile Include="Calibration.cpp" />
     <ClCompile Include="CalibrationCalc.cpp" />
     <ClCompile Include="CalibrationDebug.cpp" />

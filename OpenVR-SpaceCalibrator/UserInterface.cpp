@@ -4,6 +4,7 @@
 #include "Configuration.h"
 #include "VRState.h"
 #include "CalibrationMetrics.h"
+#include "LockController.h"
 #include "../Version.h"
 
 #include <thread>
@@ -19,6 +20,7 @@ void BuildSystemSelection(const VRState &state);
 void BuildDeviceSelections(const VRState &state);
 void BuildProfileEditor();
 void BuildMenu(bool runningInOverlay);
+void BuildLockPanel();
 
 static const ImGuiWindowFlags bareWindowFlags =
 	ImGuiWindowFlags_NoTitleBar |
@@ -76,7 +78,7 @@ void ShowVersionLine() {
 		ImGui::EndChild();
 		return;
 	}
-	ImGui::Text("OpenVR Space Calibrator v" SPACECAL_VERSION_STRING " - by tach/pushrax/bd_");
+	ImGui::Text("OpenVR Space Calibrator v" SPACECAL_VERSION_STRING " (" SPACECAL_BUILD_ID ") - by tach/pushrax/bd_");
 	if (runningInOverlay)
 	{
 		ImGui::SameLine();
@@ -348,6 +350,7 @@ void BuildMenu(bool runningInOverlay)
 			if (ImGui::Button("Clear Calibration", ImVec2(width * scale, ImGui::GetTextLineHeight() * 2)))
 			{
 				CalCtx.Clear();
+				LockCalibrationChanged(CalCtx);
 				SaveProfile(CalCtx);
 			}
 		}
@@ -400,6 +403,8 @@ void BuildMenu(bool runningInOverlay)
 			CalCtx.calibrationSpeed = CalibrationContext::VERY_SLOW;
 
 		ImGui::Columns(1);
+
+		BuildLockPanel();
 	}
 	else if (CalCtx.state == CalibrationState::Editing)
 	{
@@ -407,6 +412,7 @@ void BuildMenu(bool runningInOverlay)
 
 		if (ImGui::Button("Save Profile", ImVec2(ImGui::GetWindowContentRegionWidth(), ImGui::GetTextLineHeight() * 2)))
 		{
+			LockCalibrationChanged(CalCtx);
 			SaveProfile(CalCtx);
 			CalCtx.state = CalibrationState::None;
 		}
@@ -755,6 +761,42 @@ void BuildProfileEditor()
 
 	ImGui::InputDouble("##Scale", &CalCtx.calibratedScale, 0.0001, 0.01, "%.8f");
 	ImGui::PopItemWidth();
+}
+
+void BuildLockPanel()
+{
+	const ImVec4 gray(0.6f, 0.6f, 0.6f, 1), red(0.9f, 0.3f, 0.3f, 1);
+
+	ImGui::Text("");
+	if (ImGui::Checkbox(" Base-station lock", &CalCtx.baseStationLock) && CalCtx.validProfile)
+		SaveProfile(CalCtx);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("When SteamVR re-levels or re-solves the Lighthouse universe, measure how the trackers jumped\n"
+			"and undo it in the calibration so they stay put relative to the headset. Also checks the base\n"
+			"stations against the ones saved with the profile when SteamVR starts.");
+	ImGui::SameLine();
+	if (ImGui::Checkbox(" Accept drift-monitor corrections", &CalCtx.acceptDriftCorrections) && CalCtx.validProfile)
+		SaveProfile(CalCtx);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Corrections sent by a drift monitor to 127.0.0.1:9966 (UDP): at most 5 cm and 3 deg each,\n"
+			"no more than one every 2 minutes, blended in and saved with the profile.");
+
+	ImGui::TextColored(gray, "%s", LockStatusText(CalCtx).c_str());
+	ImGui::TextColored(gray, "%s", DriftStatusText(CalCtx).c_str());
+	const auto &inconsistent = LockInconsistentBases();
+	if (!inconsistent.empty())
+		ImGui::TextColored(red, "Base station %s jumped on its own; waiting for the others to follow", inconsistent[0].c_str());
+
+	float height = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 1.5f;
+	if (height < ImGui::GetTextLineHeightWithSpacing() * 2)
+		return;
+
+	ImGui::BeginChild("lock log", ImVec2(0, height), true, ImGuiWindowFlags_HorizontalScrollbar);
+	for (const auto &line : LockLogLines())
+		ImGui::TextUnformatted(line.c_str());
+	if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
+		ImGui::SetScrollHereY(1.0f);
+	ImGui::EndChild();
 }
 
 void TextWithWidth(const char *label, const char *text, float width)

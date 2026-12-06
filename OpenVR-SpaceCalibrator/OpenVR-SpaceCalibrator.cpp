@@ -21,7 +21,7 @@
 name='Microsoft.Windows.Common-Controls' version='6.0.0.0' \
 processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
-#define OPENVR_APPLICATION_KEY "pushrax.SpaceCalibrator"
+#define OPENVR_APPLICATION_KEY "jbeanexai.SpaceCalibratorLock"
 
 extern "C" __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
 extern "C" __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 0x00000001;
@@ -76,7 +76,7 @@ void CreateGLFWWindow()
 	fboTextureWidth = 1200;
 	fboTextureHeight = 800;
 
-	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "OpenVR-SpaceCalibrator", NULL, NULL);
+	glfwWindow = glfwCreateWindow(fboTextureWidth, fboTextureHeight, "OpenVR-SpaceCalibrator (jb-lock)", NULL, NULL);
 	if (!glfwWindow)
 		throw std::runtime_error("Failed to create window");
 
@@ -128,8 +128,9 @@ void TryCreateVROverlay()
 	if (overlayMainHandle || !vr::VROverlay())
 		return;
 
+	// Same overlay key as the Steam build, so only one of them can run at a time.
 	vr::VROverlayError error = vr::VROverlay()->CreateDashboardOverlay(
-		"pushrax.SpaceCalibrator", "Space Cal",
+		"pushrax.SpaceCalibrator", "Space Cal (lock)",
 		&overlayMainHandle, &overlayThumbnailHandle
 	);
 
@@ -417,6 +418,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance
 		InitCalibrator();
 		LoadProfile(CalCtx);
 		RunLoop();
+		ShutdownCalibrator();
 
 		vr::VR_Shutdown();
 

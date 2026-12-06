@@ -88,6 +88,59 @@ static picojson::object SaveAlignmentParams(CalibrationContext& ctx) {
 	return obj;
 }
 
+static void LoadBaseStations(CalibrationContext &ctx, picojson::value &value)
+{
+	ctx.savedBaseStations.clear();
+	if (!value.is<picojson::array>())
+		return;
+
+	for (auto &entry : value.get<picojson::array>())
+	{
+		if (!entry.is<picojson::object>())
+			continue;
+		auto &obj = entry.get<picojson::object>();
+		if (!obj["serial"].is<std::string>() || !obj["pose"].is<picojson::array>())
+			continue;
+		auto &arr = obj["pose"].get<picojson::array>();
+		if (arr.size() != 7)
+			continue;
+
+		double v[7];
+		bool ok = true;
+		for (int i = 0; i < 7; i++)
+		{
+			ok = ok && arr[i].is<double>();
+			v[i] = ok ? arr[i].get<double>() : 0;
+		}
+		if (!ok)
+			continue;
+
+		lock::Pose pose = lock::Pose::Identity();
+		pose.translation() = Eigen::Vector3d(v[0], v[1], v[2]);
+		pose.linear() = Eigen::Quaterniond(v[3], v[4], v[5], v[6]).normalized().toRotationMatrix();
+		ctx.savedBaseStations[obj["serial"].get<std::string>()] = pose;
+	}
+}
+
+static picojson::array SaveBaseStations(const CalibrationContext &ctx)
+{
+	picojson::array arr;
+	for (const auto &kv : ctx.savedBaseStations)
+	{
+		Eigen::Quaterniond q(Eigen::Matrix3d(kv.second.linear()));
+		Eigen::Vector3d t = kv.second.translation();
+		picojson::array pose;
+		for (double v : { t.x(), t.y(), t.z(), q.w(), q.x(), q.y(), q.z() })
+			pose.push_back(picojson::value(v));
+
+		picojson::object obj;
+		obj["serial"].set<std::string>(kv.first);
+		obj["pose"].set<picojson::array>(pose);
+		arr.push_back(picojson::value(obj));
+	}
+	return arr;
+}
+
 static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
 {
 	picojson::value v;
@@ -177,6 +230,11 @@ static void ParseProfile(CalibrationContext &ctx, std::istream &stream)
         ctx.refToTargetPose.translation() = refToTargetTranslation;
 	}
 
+	ctx.baseStationLock = !obj["base_station_lock"].is<bool>() || obj["base_station_lock"].get<bool>();
+	ctx.acceptDriftCorrections = !obj["accept_drift_corrections"].is<bool>() || obj["accept_drift_corrections"].get<bool>();
+	ctx.calibrationChangedAt = obj["calibration_changed_at"].is<double>() ? obj["calibration_changed_at"].get<double>() : 0;
+	LoadBaseStations(ctx, obj["base_stations"]);
+
 	ctx.validProfile = true;
 }
 
@@ -248,6 +306,11 @@ static void WriteProfile(CalibrationContext &ctx, std::ostream &out)
 	refToTarget["pitch"].set<double>(refToTragetRoation(2));
 	profile["relative_pos_calibrated"].set<bool>(ctx.relativePosCalibrated);
 	profile["relative_transform"].set<picojson::object>(refToTarget);
+
+	profile["base_station_lock"].set<bool>(ctx.baseStationLock);
+	profile["accept_drift_corrections"].set<bool>(ctx.acceptDriftCorrections);
+	profile["calibration_changed_at"].set<double>(ctx.calibrationChangedAt);
+	profile["base_stations"].set<picojson::array>(SaveBaseStations(ctx));
 
 	picojson::value profileV;
 	profileV.set<picojson::object>(profile);

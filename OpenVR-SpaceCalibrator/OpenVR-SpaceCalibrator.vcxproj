@@ -89,13 +89,16 @@
     <ClInclude Include="..\lib\implot\implot.h" />
     <ClInclude Include="..\lib\implot\implot_internal.h" />
     <ClInclude Include="..\Version.h" />
+    <ClInclude Include="BaseStationLock.h" />
     <ClInclude Include="Calibration.h" />
     <ClInclude Include="CalibrationCalc.h" />
     <ClInclude Include="CalibrationMetrics.h" />
     <ClInclude Include="Configuration.h" />
     <ClInclude Include="ContinuousCalibration.h" />
+    <ClInclude Include="DriftCorrection.h" />
     <ClInclude Include="EmbeddedFiles.h" />
     <ClInclude Include="IPCClient.h" />
+    <ClInclude Include="LockController.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="targetver.h" />
     <ClInclude Include="UserInterface.h" />
@@ -123,15 +126,18 @@
     <ClCompile Include="..\lib\implot\implot.cpp" />
     <ClCompile Include="..\lib\implot\implot_demo.cpp" />
     <ClCompile Include="..\lib\implot\implot_items.cpp" />
+    <ClCompile Include="BaseStationLock.cpp" />
     <ClCompile Include="Calibration.cpp" />
     <ClCompile Include="CalibrationCalc.cpp" />
     <ClCompile Include="CalibrationDebug.cpp" />
     <ClCompile Include="CalibrationMetrics.cpp" />
     <ClCompile Include="Configuration.cpp" />
+    <ClCompile Include="DriftCorrection.cpp" />
     <ClCompile Include="EmbeddedFiles.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="IPCClient.cpp" />
+    <ClCompile Include="LockController.cpp" />
     <ClCompile Include="OpenVR-SpaceCalibrator.cpp" />
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>

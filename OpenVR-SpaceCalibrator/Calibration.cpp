@@ -4,6 +4,7 @@
 #include "Configuration.h"
 #include "IPCClient.h"
 #include "CalibrationCalc.h"
+#include "LockController.h"
 #include "VRState.h"
 
 #include <string>
@@ -211,6 +212,12 @@ void InitCalibrator()
 {
 	Driver.Connect();
 	shmem.Open(OPENVR_SPACECALIBRATOR_SHMEM_NAME);
+	LockInit();
+}
+
+void ShutdownCalibrator()
+{
+	LockShutdown(CalCtx);
 }
 
 void ResetAndDisableOffsets(uint32_t id)
@@ -359,9 +366,11 @@ void CalibrationTick(double time)
 	}
 
 	ctx.timeLastTick = time;
+	LockTick(ctx, time);
 	shmem.ReadNewPoses([&](const protocol::DriverPoseShmem::AugmentedPose& augmented_pose) {
 		if (augmented_pose.deviceId >= 0 && augmented_pose.deviceId <= vr::k_unMaxTrackedDeviceCount) {
 			ctx.devicePoses[augmented_pose.deviceId] = augmented_pose.pose;
+			LockPushPose(augmented_pose);
 		}
 	});
 
@@ -387,7 +396,7 @@ void CalibrationTick(double time)
 	}
 
 	if (ctx.state == CalibrationState::None) {
-		ctx.wantedUpdateInterval = 1.0;
+		ctx.wantedUpdateInterval = LockBlending() ? 0.05 : 0.1;
 		return;
 	}
 
@@ -497,6 +506,8 @@ void CalibrationTick(double time)
 			auto vrRot = VRRotationQuat(Eigen::Quaterniond(calibration.Transformation().rotation()));
 
 			ctx.validProfile = true;
+			if (CalCtx.state != CalibrationState::Continuous)
+				LockCalibrationChanged(ctx);
 			SaveProfile(ctx);
 
 			ScanAndApplyProfile(ctx);

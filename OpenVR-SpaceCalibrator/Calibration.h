@@ -6,8 +6,11 @@
 #include <openvr.h>
 #include <vector>
 #include <deque>
+#include <map>
+#include <string>
 
 #include "../Protocol.h"
+#include "BaseStationLock.h"
 
 enum class CalibrationState
 {
@@ -53,6 +56,13 @@ struct CalibrationContext
 
 	Eigen::AffineCompact3d refToTargetPose = Eigen::AffineCompact3d::Identity();
 	bool relativePosCalibrated = false;
+
+	bool baseStationLock = true;
+	bool acceptDriftCorrections = true;
+	double calibrationChangedAt = 0;
+
+	// Raw Lighthouse poses of the base stations, consistent with the current calibration.
+	std::map<std::string, lock::Pose> savedBaseStations;
 
 	enum Speed
 	{
@@ -117,6 +127,7 @@ struct CalibrationContext
 		validProfile = false;
 		refToTargetPose = Eigen::AffineCompact3d::Identity();
 		relativePosCalibrated = true;
+		savedBaseStations.clear();
 	}
 
 	size_t SampleCount()
@@ -190,7 +201,9 @@ struct CalibrationContext
 extern CalibrationContext CalCtx;
 
 void InitCalibrator();
+void ShutdownCalibrator();
 void CalibrationTick(double time);
+void ScanAndApplyProfile(CalibrationContext &ctx);
 void StartCalibration();
 void StartContinuousCalibration();
 void EndContinuousCalibration();
